@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="de" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EV Drive – Settings</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .settings-section { margin-bottom: 2rem; }
+        .conn-card, .vehicle-card { transition: box-shadow .2s; }
+        .conn-card:hover, .vehicle-card:hover { box-shadow: 0 0 18px rgba(56,189,248,.18); }
+        .series-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .75rem; }
+        .series-row { display: grid; grid-template-columns: 100px 1fr 100px 100px 90px; gap: .5rem; align-items: center; font-size: .85rem; }
+        .series-row label { font-weight: 600; color: var(--accent-cyan); text-transform: uppercase; font-size: .72rem; letter-spacing: .04em; }
+        .mapping-card { border-left: 3px solid var(--accent-violet); }
+        .btn-glow { box-shadow: 0 0 12px rgba(56,189,248,.25); }
+        .discovery-hint { font-size: .72rem; color: var(--text-muted); }
+        #toast-container { position: fixed; top: 1rem; right: 1rem; z-index: 9999; }
+        .test-result { font-size: .8rem; min-height: 1.5rem; }
+        .test-ok { color: var(--accent-green); }
+        .test-fail { color: var(--accent-rose); }
+        .back-link { text-decoration: none; color: var(--accent-blue); font-weight: 500; }
+        .back-link:hover { color: var(--accent-cyan); }
+    </style>
+</head>
+<body>
+    <header class="app-header mb-3">
+        <div class="container-fluid py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-3">
+                <div class="header-icon">
+                    <svg width="36" height="36" viewBox="0 0 36 36" fill="none" style="filter: drop-shadow(0 0 8px rgba(56,189,248,0.4))">
+                        <circle cx="18" cy="18" r="17" stroke="url(#hg)" stroke-width="2" fill="none"/>
+                        <path d="M14 10l-2 10h5l-3 8 10-12h-6l3-6z" fill="url(#hg)"/>
+                        <defs><linearGradient id="hg" x1="0" y1="0" x2="36" y2="36"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="h3 mb-0">Settings</h1>
+                    <small class="text-light-emphasis">InfluxDB Connections &middot; Vehicles &middot; Series Mapping</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+                <a href="/" class="back-link">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    Dashboard
+                </a>
+                <span class="badge rounded-pill">v{{ app_version }}</span>
+            </div>
+        </div>
+    </header>
+
+    <div id="toast-container"></div>
+
+    <main class="container-fluid pb-4">
+        <!-- ============================================================ -->
+        <!--  InfluxDB Connections                                        -->
+        <!-- ============================================================ -->
+        <section class="settings-section">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="mb-0" style="color:var(--accent-blue)">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="me-2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>
+                    InfluxDB Connections
+                </h4>
+                <button class="btn btn-sm btn-primary btn-glow" onclick="showConnectionForm()">+ Add Connection</button>
+            </div>
+            <div id="connections-list" class="row g-3"></div>
+        </section>
+
+        <!-- Connection Form Modal -->
+        <div class="modal fade" id="connectionModal" tabindex="-1">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="connectionModalTitle">Add Connection</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="conn-id">
+                        <div class="mb-3">
+                            <label class="form-label">Name</label>
+                            <input type="text" class="form-control" id="conn-name" placeholder="e.g. Home Assistant">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">URL</label>
+                            <input type="text" class="form-control" id="conn-url" placeholder="http://192.168.1.100:8086">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Token</label>
+                            <input type="password" class="form-control" id="conn-token" placeholder="InfluxDB API Token">
+                        </div>
+                        <div class="row">
+                            <div class="col-6 mb-3">
+                                <label class="form-label">Organization</label>
+                                <input type="text" class="form-control" id="conn-org" placeholder="homeassistant">
+                            </div>
+                            <div class="col-6 mb-3">
+                                <label class="form-label">Bucket</label>
+                                <input type="text" class="form-control" id="conn-bucket" placeholder="homeassistant">
+                            </div>
+                        </div>
+                        <div id="conn-test-result" class="test-result"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-outline-info" id="btn-test-conn" onclick="testConnection()">Test</button>
+                        <button type="button" class="btn btn-primary" onclick="saveConnection()">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ============================================================ -->
+        <!--  Vehicles                                                     -->
+        <!-- ============================================================ -->
+        <section class="settings-section">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="mb-0" style="color:var(--accent-green)">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="me-2"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.5 2.8C1.4 11.3 1 12.1 1 13v3c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+                    Vehicles
+                </h4>
+                <button class="btn btn-sm btn-success" onclick="showVehicleForm()" id="btn-add-vehicle">+ Add Vehicle</button>
+            </div>
+            <div id="vehicles-list" class="row g-3"></div>
+        </section>
+
+        <!-- Vehicle Form Modal -->
+        <div class="modal fade" id="vehicleModal" tabindex="-1">
+            <div class="modal-dialog modal-xl">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="vehicleModalTitle">Add Vehicle</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="veh-id">
+                        <div class="row mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Vehicle Name</label>
+                                <input type="text" class="form-control" id="veh-name" placeholder="e.g. ID. Buzz Pro">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">InfluxDB Connection</label>
+                                <select class="form-select" id="veh-connection"></select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label">Battery (kWh)</label>
+                                <input type="number" class="form-control" id="veh-battery" value="82" step="0.1">
+                            </div>
+                            <div class="col-md-2 d-flex align-items-end">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="veh-active" checked>
+                                    <label class="form-check-label" for="veh-active">Active</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h6 class="mb-2" style="color:var(--accent-violet)">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="me-1"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                            Series Mapping    
+                            <button class="btn btn-sm btn-outline-info ms-2" onclick="loadDefaults()">Load Defaults</button>
+                            <button class="btn btn-sm btn-outline-secondary ms-2" onclick="discoverEntities()">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                Discover Entity IDs
+                            </button>
+                        </h6>
+                        <p class="discovery-hint">Configure which InfluxDB entities map to each data series. Use "Discover" to browse available entity IDs from your database.</p>
+
+                        <div id="series-mapping-container"></div>
+
+                        <div id="entity-discovery-panel" class="card mt-3" style="display:none">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <h6 class="mb-0">Discovered Entity IDs</h6>
+                                    <small id="entity-count" class="text-muted"></small>
+                                </div>
+                                <div class="input-group input-group-sm mb-2" style="max-width:400px">
+                                    <span class="input-group-text">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                    </span>
+                                    <input type="text" class="form-control" id="entity-filter" placeholder="Filter entity IDs (e.g. buzz, soc, tracker...)" oninput="filterEntities()">
+                                    <button class="btn btn-outline-secondary" type="button" onclick="document.getElementById('entity-filter').value='';filterEntities()" title="Clear">&times;</button>
+                                </div>
+                                <div id="entity-list" class="d-flex flex-wrap gap-1" style="max-height:260px;overflow-y:auto"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-primary" onclick="saveVehicle()">Save Vehicle</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    // ======================================================================
+    //  State
+    // ======================================================================
+    let connections = [];
+    let vehicles = [];
+    let seriesKeys = [];
+    let seriesDefaults = {};
+
+    // ======================================================================
+    //  Helpers
+    // ======================================================================
+    function toast(msg, type = 'info') {
+        const el = document.createElement('div');
+        el.className = `alert alert-${type} alert-dismissible fade show shadow`;
+        el.style.cssText = 'min-width:260px;font-size:.85rem';
+        el.innerHTML = `${msg}<button type="button" class="btn-close btn-close-sm" data-bs-dismiss="alert"></button>`;
+        document.getElementById('toast-container').appendChild(el);
+        setTimeout(() => el.remove(), 4000);
+    }
+
+    async function api(url, opts = {}) {
+        const res = await fetch(url, {
+            headers: { 'Content-Type': 'application/json' },
+            ...opts,
+        });
+        return res.json();
+    }
+
+    // ======================================================================
+    //  Connections
+    // ======================================================================
+    async function loadConnections() {
+        connections = await api('/api/connections');
+        renderConnections();
+    }
+
+    function renderConnections() {
+        const el = document.getElementById('connections-list');
+        if (!connections.length) {
+            el.innerHTML = '<div class="col"><div class="card"><div class="card-body text-muted">No connections configured. Add one to get started.</div></div></div>';
+            return;
+        }
+        el.innerHTML = connections.map(c => `
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card conn-card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <h6 class="mb-0" style="color:var(--accent-blue)">${esc(c.name)}</h6>
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-secondary" onclick="editConnection(${c.id})" title="Edit">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                </button>
+                                <button class="btn btn-outline-danger" onclick="deleteConnection(${c.id})" title="Delete">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div style="font-size:.8rem;color:var(--text-muted)">
+                            <div><strong>URL:</strong> ${esc(c.url)}</div>
+                            <div><strong>Org:</strong> ${esc(c.org)} &nbsp; <strong>Bucket:</strong> ${esc(c.bucket)}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function showConnectionForm(data = null) {
+        document.getElementById('conn-id').value = data?.id || '';
+        document.getElementById('conn-name').value = data?.name || '';
+        document.getElementById('conn-url').value = data?.url || '';
+        document.getElementById('conn-token').value = data?.token || '';
+        document.getElementById('conn-org').value = data?.org || '';
+        document.getElementById('conn-bucket').value = data?.bucket || '';
+        document.getElementById('conn-test-result').innerHTML = '';
+        document.getElementById('connectionModalTitle').textContent = data ? 'Edit Connection' : 'Add Connection';
+        new bootstrap.Modal(document.getElementById('connectionModal')).show();
+    }
+
+    async function editConnection(id) {
+        const c = await api(`/api/connections/${id}`);
+        showConnectionForm(c);
+    }
+
+    async function saveConnection() {
+        const id = document.getElementById('conn-id').value;
+        const data = {
+            name: document.getElementById('conn-name').value,
+            url: document.getElementById('conn-url').value,
+            token: document.getElementById('conn-token').value,
+            org: document.getElementById('conn-org').value,
+            bucket: document.getElementById('conn-bucket').value,
+        };
+        if (id) {
+            await api(`/api/connections/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+        } else {
+            await api('/api/connections', { method: 'POST', body: JSON.stringify(data) });
+        }
+        bootstrap.Modal.getInstance(document.getElementById('connectionModal')).hide();
+        toast('Connection saved!', 'success');
+        await loadConnections();
+        updateConnectionDropdowns();
+    }
+
+    async function deleteConnection(id) {
+        if (!confirm('Delete this connection? Vehicles using it will stop working.')) return;
+        await api(`/api/connections/${id}`, { method: 'DELETE' });
+        toast('Connection deleted.', 'warning');
+        await loadConnections();
+        updateConnectionDropdowns();
+    }
+
+    async function testConnection() {
+        const id = document.getElementById('conn-id').value;
+        const el = document.getElementById('conn-test-result');
+        if (!id) {
+            el.innerHTML = '<span class="test-fail">Save the connection first to test it.</span>';
+            return;
+        }
+        el.innerHTML = '<span>Testing...</span>';
+        const result = await api(`/api/connections/${id}/test`, { method: 'POST' });
+        if (result.ok) {
+            el.innerHTML = `<span class="test-ok">✓ Connected – InfluxDB ${result.version || ''}</span>`;
+        } else {
+            el.innerHTML = `<span class="test-fail">✗ ${esc(result.message)}</span>`;
+        }
+    }
+
+    // ======================================================================
+    //  Vehicles
+    // ======================================================================
+    async function loadVehicles() {
+        vehicles = await api('/api/vehicles');
+        renderVehicles();
+    }
+
+    function renderVehicles() {
+        const el = document.getElementById('vehicles-list');
+        if (!vehicles.length) {
+            el.innerHTML = '<div class="col"><div class="card"><div class="card-body text-muted">No vehicles configured. Add a connection first, then add a vehicle.</div></div></div>';
+            return;
+        }
+        el.innerHTML = vehicles.map(v => {
+            const mappedCount = Object.keys(v.series_mapping || {}).length;
+            const status = v.is_active ? '<span class="badge bg-success">Active</span>' : '<span class="badge bg-secondary">Inactive</span>';
+            return `
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card vehicle-card h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <h6 class="mb-0" style="color:var(--accent-green)">${esc(v.name)}</h6>
+                                <small class="text-muted">${esc(v.connection_name || '?')}</small>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                ${status}
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-secondary" onclick="editVehicle(${v.id})" title="Edit">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                    </button>
+                                    <button class="btn btn-outline-info" onclick="syncVehicle(${v.id})" title="Sync now">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+                                    </button>
+                                    <button class="btn btn-outline-danger" onclick="deleteVehicle(${v.id})" title="Delete">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div style="font-size:.8rem;color:var(--text-muted)">
+                            <div><strong>Battery:</strong> ${v.battery_capacity_kwh} kWh &nbsp; <strong>Series mapped:</strong> ${mappedCount}/${seriesKeys.length}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function updateConnectionDropdowns() {
+        const sel = document.getElementById('veh-connection');
+        sel.innerHTML = connections.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+    }
+
+    function showVehicleForm(data = null) {
+        updateConnectionDropdowns();
+        document.getElementById('veh-id').value = data?.id || '';
+        document.getElementById('veh-name').value = data?.name || '';
+        document.getElementById('veh-battery').value = data?.battery_capacity_kwh || 82;
+        document.getElementById('veh-active').checked = data?.is_active !== 0;
+        if (data?.influx_connection_id) {
+            document.getElementById('veh-connection').value = data.influx_connection_id;
+        }
+        document.getElementById('vehicleModalTitle').textContent = data ? 'Edit Vehicle' : 'Add Vehicle';
+        renderSeriesMapping(data?.series_mapping || {});
+        document.getElementById('entity-discovery-panel').style.display = 'none';
+        new bootstrap.Modal(document.getElementById('vehicleModal')).show();
+    }
+
+    async function editVehicle(id) {
+        const v = await api(`/api/vehicles/${id}`);
+        showVehicleForm(v);
+    }
+
+    async function saveVehicle() {
+        const id = document.getElementById('veh-id').value;
+        const mapping = collectSeriesMapping();
+        const data = {
+            name: document.getElementById('veh-name').value,
+            influx_connection_id: parseInt(document.getElementById('veh-connection').value),
+            battery_capacity_kwh: parseFloat(document.getElementById('veh-battery').value),
+            is_active: document.getElementById('veh-active').checked ? 1 : 0,
+            series_mapping: mapping,
+        };
+        if (id) {
+            await api(`/api/vehicles/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+        } else {
+            await api('/api/vehicles', { method: 'POST', body: JSON.stringify(data) });
+        }
+        bootstrap.Modal.getInstance(document.getElementById('vehicleModal')).hide();
+        toast('Vehicle saved!', 'success');
+        await loadVehicles();
+    }
+
+    async function deleteVehicle(id) {
+        if (!confirm('Delete this vehicle and all its data?')) return;
+        await api(`/api/vehicles/${id}`, { method: 'DELETE' });
+        toast('Vehicle deleted.', 'warning');
+        await loadVehicles();
+    }
+
+    async function syncVehicle(id) {
+        toast('Syncing vehicle...', 'info');
+        const res = await api('/api/sync', { method: 'POST', body: JSON.stringify({ vehicle_id: id }) });
+        if (res.ok) {
+            toast(`Sync complete for ${esc(res.vehicle)}`, 'success');
+        } else {
+            toast('Sync failed: ' + (res.error || 'unknown error'), 'danger');
+        }
+    }
+
+    // ======================================================================
+    //  Series Mapping
+    // ======================================================================
+    async function loadSeriesKeys() {
+        const res = await api('/api/series_keys');
+        seriesKeys = res.keys || [];
+        seriesDefaults = res.defaults || {};
+    }
+
+    const chargingSeriesKeys = new Set(['charging_soc', 'charging_power', 'charging_battery_temp']);
+    const seriesKeyDescriptions = {
+        odometer: 'Kilometerstand',
+        soc: 'Ladezustand (SOC)',
+        car_active: 'Fahrzeug aktiv',
+        location_lat: 'Breitengrad',
+        location_lon: 'Längengrad',
+        charging_state: 'Ladestatus',
+        charge_power: 'Ladeleistung',
+        battery_temp: 'Batterietemperatur',
+        charging_soc: 'SOC (Ladedetail, optional)',
+        charging_power: 'Leistung (Ladedetail, optional)',
+        charging_battery_temp: 'Bat. Temp. (Ladedetail, optional)',
+    };
+
+    function renderSeriesMapping(mapping = {}) {
+        const container = document.getElementById('series-mapping-container');
+        // Split keys into required (pipeline) and optional (charging detail overrides)
+        const pipelineKeys = seriesKeys.filter(k => !chargingSeriesKeys.has(k));
+        const chargingKeys = seriesKeys.filter(k => chargingSeriesKeys.has(k));
+
+        function renderRows(keys) {
+            return keys.map(key => {
+                const m = mapping[key] || {};
+                const isOpt = chargingSeriesKeys.has(key);
+                const desc = seriesKeyDescriptions[key] || '';
+                return `
+                <tr data-key="${key}">
+                    <td>
+                        <code style="color:${isOpt ? 'var(--accent-amber)' : 'var(--accent-cyan)'}">${key}</code>
+                        ${desc ? `<div style="font-size:.68rem;opacity:.55">${desc}</div>` : ''}
+                    </td>
+                    <td><input type="text" class="form-control form-control-sm ser-entity" value="${esc(m.entity_id || '')}" placeholder="entity_id" list="dl-entities"></td>
+                    <td><input type="text" class="form-control form-control-sm ser-field" value="${esc(m.field || '')}" placeholder="field"></td>
+                    <td><input type="text" class="form-control form-control-sm ser-measurement" value="${esc((m.measurement || []).join(','))}" placeholder="e.g. km,state"></td>
+                    <td><input type="text" class="form-control form-control-sm ser-domain" value="${esc(m.domain || '')}" placeholder="domain"></td>
+                </tr>`;
+            }).join('');
+        }
+
+        container.innerHTML = `
+            <div class="table-responsive">
+            <table class="table table-sm table-borderless align-middle" style="font-size:.82rem">
+                <thead>
+                    <tr>
+                        <th style="width:160px;color:var(--accent-violet)">Series Key</th>
+                        <th>Entity ID</th>
+                        <th style="width:100px">Field</th>
+                        <th style="width:120px">Measurement</th>
+                        <th style="width:100px">Domain</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${renderRows(pipelineKeys)}
+                    <tr><td colspan="5" class="pt-3 pb-1"><strong style="color:var(--accent-amber);font-size:.75rem">▸ Lade-Details (optional — überschreiben soc / charge_power / battery_temp für Ladedetails)</strong></td></tr>
+                    ${renderRows(chargingKeys)}
+                </tbody>
+            </table>
+            </div>
+            <datalist id="dl-entities"></datalist>
+        `;
+    }
+
+    function collectSeriesMapping() {
+        const mapping = {};
+        document.querySelectorAll('#series-mapping-container tr[data-key]').forEach(row => {
+            const key = row.dataset.key;
+            const entity_id = row.querySelector('.ser-entity').value.trim();
+            const field = row.querySelector('.ser-field').value.trim();
+            const measurement_str = row.querySelector('.ser-measurement').value.trim();
+            const domain = row.querySelector('.ser-domain').value.trim();
+            if (entity_id && field) {
+                mapping[key] = {
+                    entity_id,
+                    field,
+                    measurement: measurement_str ? measurement_str.split(',').map(s => s.trim()) : null,
+                    domain: domain || null,
+                };
+            }
+        });
+        return mapping;
+    }
+
+    function loadDefaults() {
+        renderSeriesMapping(seriesDefaults);
+        toast('Loaded default series mapping.', 'info');
+    }
+
+    // Full entity list cached for client-side filtering
+    let allDiscoveredEntities = [];
+
+    async function discoverEntities() {
+        const connId = document.getElementById('veh-connection').value;
+        if (!connId) {
+            toast('Select a connection first.', 'warning');
+            return;
+        }
+        const panel = document.getElementById('entity-discovery-panel');
+        const list = document.getElementById('entity-list');
+        panel.style.display = 'block';
+        list.innerHTML = '<span class="text-muted">Discovering entity IDs...</span>';
+        document.getElementById('entity-filter').value = '';
+        document.getElementById('entity-count').textContent = '';
+
+        allDiscoveredEntities = await api(`/api/discovery/entity_ids?connection_id=${connId}&hours=168`);
+        if (!allDiscoveredEntities.length) {
+            list.innerHTML = '<span class="text-muted">No entities found (try a wider time range).</span>';
+            return;
+        }
+        renderEntityList(allDiscoveredEntities);
+
+        // Also populate datalist for the mapping inputs
+        const dl = document.getElementById('dl-entities');
+        dl.innerHTML = allDiscoveredEntities.map(e => `<option value="${esc(e)}">`).join('');
+    }
+
+    function filterEntities() {
+        const q = (document.getElementById('entity-filter').value || '').toLowerCase().trim();
+        if (!q) {
+            renderEntityList(allDiscoveredEntities);
+            return;
+        }
+        const filtered = allDiscoveredEntities.filter(e => e.toLowerCase().includes(q));
+        renderEntityList(filtered);
+    }
+
+    function renderEntityList(entities) {
+        const list = document.getElementById('entity-list');
+        const countEl = document.getElementById('entity-count');
+        countEl.textContent = `${entities.length} of ${allDiscoveredEntities.length} entities`;
+        if (!entities.length) {
+            list.innerHTML = '<span class="text-muted">No matching entities.</span>';
+            return;
+        }
+        list.innerHTML = entities.map(e => `<button class="btn btn-sm btn-outline-secondary entity-btn" onclick="insertEntity('${esc(e)}')">${esc(e)}</button>`).join('');
+    }
+
+    function insertEntity(entityId) {
+        // Focus the first empty entity_id input and fill it
+        const inputs = document.querySelectorAll('.ser-entity');
+        for (const inp of inputs) {
+            if (!inp.value) {
+                inp.value = entityId;
+                inp.focus();
+                return;
+            }
+        }
+        // If all filled, just put it in clipboard
+        navigator.clipboard?.writeText(entityId);
+        toast('Copied to clipboard (all fields are filled).', 'info');
+    }
+
+    // ======================================================================
+    //  Utility
+    // ======================================================================
+    function esc(s) {
+        if (s == null) return '';
+        const div = document.createElement('div');
+        div.textContent = String(s);
+        return div.innerHTML;
+    }
+
+    // ======================================================================
+    //  Init
+    // ======================================================================
+    (async function init() {
+        await loadSeriesKeys();
+        await loadConnections();
+        await loadVehicles();
+    })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Secrets & environment
+.env
+
+# Database (contains personal driving data)
+*.db
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Git
+.git/
+.gitignore
+
+# IDE / editor
+.vscode/
+.idea/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Testing & CI artefacts
+.pytest_cache/
+htmlcov/
+.coverage
+tests/
+
+# Docs (not needed in image)
+*.md

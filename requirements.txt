@@ -1,0 +1,12 @@
+Flask
+gunicorn
+pandas
+influxdb-client
+geopy
+requests
+pytz
+python-dotenv
+schedule
+tqdm
+ratelimit
+opencage

@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="de" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EV Drive Analysis Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lucide-static@0.344.0/font/lucide.min.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="app-header mb-3">
+        <div class="container-fluid py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-3">
+                <div class="header-icon">
+                    <svg width="36" height="36" viewBox="0 0 36 36" fill="none" style="filter: drop-shadow(0 0 8px rgba(56,189,248,0.4))">
+                        <circle cx="18" cy="18" r="17" stroke="url(#hg)" stroke-width="2" fill="none"/>
+                        <path d="M14 10l-2 10h5l-3 8 10-12h-6l3-6z" fill="url(#hg)"/>
+                        <defs><linearGradient id="hg" x1="0" y1="0" x2="36" y2="36"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="h3 mb-0">EV Drive Analysis</h1>
+                    <small class="text-light-emphasis">Fahrten &middot; Ladungen &middot; Rundtrips</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+                <span id="status-indicator" class="d-flex align-items-center gap-1" style="font-size:0.75rem;color:var(--text-muted)">
+                    <span class="status-dot"></span>
+                    <span id="status-text">Connecting...</span>
+                </span>
+                <a href="/settings" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1" title="Settings">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+                    Settings
+                </a>
+                <span class="badge rounded-pill">v{{ app_version }}</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container-fluid pb-4">
+        <!-- Filter Bar -->
+        <section class="card shadow-sm mb-3">
+            <div class="card-body py-2">
+                <form id="filter-form" class="row g-2 align-items-end">
+                    <div class="col-auto d-flex align-items-center">
+                        <svg class="me-2" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent-blue);flex-shrink:0"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    </div>
+                    <div class="col-12 col-md-2 col-lg-2">
+                        <label for="vehicle-select" class="form-label mb-0">Fahrzeug</label>
+                        <select id="vehicle-select" class="form-select form-select-sm">
+                            <option value="">Alle Fahrzeuge</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3 col-lg-2">
+                        <label for="start-date" class="form-label mb-0">Von</label>
+                        <input type="date" id="start-date" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-12 col-md-3 col-lg-2">
+                        <label for="end-date" class="form-label mb-0">Bis</label>
+                        <input type="date" id="end-date" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-12 col-md-4 col-lg-3 d-flex gap-2">
+                        <button id="filter-button" type="submit" class="btn btn-primary btn-sm w-100">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="me-1"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                            Filter
+                        </button>
+                        <button id="reset-button" type="button" class="btn btn-outline-secondary btn-sm w-100">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="me-1"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                            Reset
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- Tabs -->
+        <ul class="nav nav-tabs" id="dashboardTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="drives-tab" data-bs-toggle="tab" data-bs-target="#drives-view" type="button" role="tab">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.5 2.8A3.3 3.3 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
+                    Fahrten
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="charging-tab" data-bs-toggle="tab" data-bs-target="#charging-view" type="button" role="tab">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                    Ladevorgänge
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="round-trips-tab" data-bs-toggle="tab" data-bs-target="#round-trips-view" type="button" role="tab">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-1"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    Rundtrips
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content pt-3">
+            <!-- ===== DRIVES TAB ===== -->
+            <section id="drives-view" class="tab-pane fade show active" role="tabpanel">
+                <div id="stats-container" class="row g-3 mb-3"></div>
+                <div id="vehicle-stats-container" class="mb-3"></div>
+
+                <!-- Trip Planner -->
+                <div class="card shadow-sm mb-3">
+                    <div class="card-header d-flex align-items-center gap-2">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                        Trip Planner
+                        <span style="font-size:0.65rem;opacity:0.5;font-weight:400;text-transform:none;letter-spacing:0">PROGNOSE</span>
+                    </div>
+                    <div class="card-body">
+                        <form id="planner-form" class="row g-3 align-items-end">
+                            <div class="col-12 col-lg-4">
+                                <label for="planner-date" class="form-label">Geplantes Datum</label>
+                                <input id="planner-date" type="date" class="form-control" required>
+                            </div>
+                            <div class="col-12 col-lg-4">
+                                <label for="planner-destination" class="form-label">Zielort</label>
+                                <input id="planner-destination" type="text" class="form-control" placeholder="z.B. München Hauptbahnhof" required>
+                            </div>
+                            <div class="col-6 col-lg-2">
+                                <label for="planner-start-soc" class="form-label">Start SOC (%)</label>
+                                <input id="planner-start-soc" type="number" class="form-control" value="80" min="10" max="100">
+                            </div>
+                            <div class="col-6 col-lg-2">
+                                <label for="planner-reserve-soc" class="form-label">Reserve SOC (%)</label>
+                                <input id="planner-reserve-soc" type="number" class="form-control" value="12" min="5" max="40">
+                            </div>
+                            <div class="col-12 d-grid d-md-flex justify-content-md-end">
+                                <button type="submit" class="btn btn-success">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="me-1"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                                    Prognose berechnen
+                                </button>
+                            </div>
+                        </form>
+                        <div id="planner-result" class="mt-3 text-secondary">Datum und Ziel setzen, um Verbrauch und Lade-Stopps zu prognostizieren.</div>
+                    </div>
+                </div>
+
+                <!-- Map + Table -->
+                <div class="row g-3 mb-3">
+                    <div class="col-12 col-xl-7">
+                        <div class="card shadow-sm h-100">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                                Fahrtenkarte
+                            </div>
+                            <div class="card-body p-0">
+                                <div id="map"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-5">
+                        <div class="card shadow-sm h-100">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span class="d-flex align-items-center gap-2">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                                    Fahrten
+                                </span>
+                                <small id="drive-count" class="text-secondary" style="font-size:0.7rem"></small>
+                            </div>
+                            <div class="table-responsive table-pane">
+                                <table class="table table-sm table-hover mb-0" id="drives-table">
+                                    <thead class="table-light sticky-top">
+                                        <tr>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="vehicle_name">Fahrzeug <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="start_time">Datum <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="start_address">Von <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="end_address">Nach <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="distance">km <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="duration">Min. <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="drives" data-key="energy_consumption">kWh/100 <span class="sort-indicator"></span></button></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="drive-table-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart Controls & Charts -->
+                <div id="charts-container" class="row g-3">
+                    <div class="col-12">
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                                Grafik-Filter
+                            </div>
+                            <div class="card-body">
+                                <form id="chart-filter-form" class="row g-3 align-items-end">
+                                    <div class="col-12 col-md-4 col-xl-3">
+                                        <label for="chart-min-distance" class="form-label">Mindestdistanz / Fahrt (km)</label>
+                                        <input id="chart-min-distance" type="number" class="form-control" min="0" step="1" value="2">
+                                    </div>
+                                    <div class="col-12 col-md-4 col-xl-3">
+                                        <label for="chart-percentile" class="form-label">Perzentilgrenze (%)</label>
+                                        <input id="chart-percentile" type="number" class="form-control" min="80" max="100" step="1" value="95">
+                                    </div>
+                                    <div class="col-12 col-md-4 col-xl-3 form-check pt-md-4">
+                                        <input id="chart-outliers-toggle" type="checkbox" class="form-check-input" checked>
+                                        <label for="chart-outliers-toggle" class="form-check-label">Ausreißer automatisch ausblenden</label>
+                                    </div>
+                                    <div class="col-12 col-xl-3 d-grid d-md-flex justify-content-md-end">
+                                        <button id="chart-filter-reset" type="button" class="btn btn-outline-secondary btn-sm">Grafik-Filter zurücksetzen</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+                                Fahrten / Monat
+                            </div>
+                            <div class="card-body"><canvas id="drives-chart"></canvas></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18"/><path d="M8 6h10v10"/></svg>
+                                Distanz / Monat
+                            </div>
+                            <div class="card-body"><canvas id="distance-chart"></canvas></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                                Verbrauch vs. Geschwindigkeit
+                            </div>
+                            <div class="card-body"><canvas id="consumption-chart"></canvas></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+                                Verbrauch vs. Temperatur
+                            </div>
+                            <div class="card-body"><canvas id="consumption-temp-chart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===== CHARGING TAB ===== -->
+            <section id="charging-view" class="tab-pane fade" role="tabpanel">
+                <div class="row g-3">
+                    <div class="col-12 col-xl-6">
+                        <div class="card shadow-sm h-100">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                                Ladevorgänge
+                            </div>
+                            <div class="table-responsive table-pane">
+                                <table class="table table-sm table-hover mb-0" id="charging-table">
+                                    <thead class="table-light sticky-top">
+                                        <tr>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="charging" data-key="vehicle_name">Fahrzeug <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="charging" data-key="start_time">Start <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="charging" data-key="location_name">Ort <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="charging" data-key="duration">Dauer (h) <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="charging" data-key="energy_charged">Energie (kWh) <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="charging" data-key="avg_charge_power">Ø Leistung (kW) <span class="sort-indicator"></span></button></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="charging-table-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-6">
+                        <div class="card shadow-sm mb-3">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                                Session Details
+                            </div>
+                            <div id="charging-summary" class="card-body text-secondary">Ladevorgang(e) auswählen, um Zeitreihen zu sehen. Klicken zum Auswählen, erneut klicken zum Abwählen.</div>
+                        </div>
+                        <div class="card shadow-sm mb-3">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                                SOC vs. Zeit
+                            </div>
+                            <div class="card-body"><canvas id="soc-vs-time-chart"></canvas></div>
+                        </div>
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                                Leistung vs. SOC
+                            </div>
+                            <div class="card-body"><canvas id="power-vs-soc-chart"></canvas></div>
+                        </div>
+                        <div class="card shadow-sm mt-3" id="battery-temp-card" style="display:none">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+                                Batterietemperatur
+                            </div>
+                            <div class="card-body"><canvas id="battery-temp-chart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===== ROUND TRIPS TAB ===== -->
+            <section id="round-trips-view" class="tab-pane fade" role="tabpanel">
+                <div class="row g-3">
+                    <div class="col-12 col-xl-7">
+                        <div class="card shadow-sm h-100">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                                Rundtrip-Karte
+                            </div>
+                            <div class="card-body p-0"><div id="rt-map"></div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-5">
+                        <div class="card shadow-sm mb-3">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                                Rundtrips
+                            </div>
+                            <div class="table-responsive table-pane">
+                                <table class="table table-sm table-hover mb-0" id="rt-table">
+                                    <thead class="table-light sticky-top">
+                                        <tr>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="roundTrips" data-key="vehicle_name">Fahrzeug <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="roundTrips" data-key="start_time">Start <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="roundTrips" data-key="drive_count">Fahrten <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="roundTrips" data-key="charging_session_count">Ladungen <span class="sort-indicator"></span></button></th>
+                                            <th><button type="button" class="btn btn-link p-0 table-sort" data-table="roundTrips" data-key="total_distance">Distanz <span class="sort-indicator"></span></button></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="rt-table-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex align-items-center gap-2">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                                Rundtrip-Details
+                            </div>
+                            <div id="rt-details" class="card-body text-secondary">Rundtrip auswählen.</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Status dot animation -->
+    <style>
+        .status-dot {
+            width: 6px; height: 6px; border-radius: 50%;
+            background: var(--accent-amber);
+            display: inline-block;
+            animation: statusPulse 1.5s ease-in-out infinite;
+        }
+        .status-dot.connected { background: var(--accent-green); animation: none; }
+        .status-dot.error { background: var(--accent-rose); }
+        @keyframes statusPulse {
+            0%, 100% { opacity: 0.4; transform: scale(0.8); }
+            50% { opacity: 1; transform: scale(1.2); }
+        }
+    </style>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
